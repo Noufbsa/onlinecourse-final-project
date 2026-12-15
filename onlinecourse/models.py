@@ -1,14 +1,65 @@
 from django.db import models
 from django.conf import settings
+from django.utils.timezone import now
+
+try:
+    from django.db.models import UUIDField
+except ImportError:
+    from django.db.models.fields import UUIDField
+import uuid
+
+
+class Instructor(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+    )
+    full_time = models.BooleanField(default=True)
+    total_learners = models.IntegerField()
+
+    def __str__(self):
+        return self.user.username
+
+
+class Learner(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+    )
+    STUDENT = 'student'
+    DEVELOPER = 'developer'
+    DATA_SCIENTIST = 'data_scientist'
+    DATABASE_ADMIN = 'dba'
+    OCCUPATION_CHOICES = [
+        (STUDENT, 'Student'),
+        (DEVELOPER, 'Developer'),
+        (DATA_SCIENTIST, 'Data Scientist'),
+        (DATABASE_ADMIN, 'Database Admin')
+    ]
+    occupation = models.CharField(
+        null=False,
+        max_length=20,
+        choices=OCCUPATION_CHOICES,
+        default=STUDENT
+    )
+    social_link = models.CharField(max_length=150)
+
+    def __str__(self):
+        return self.user.username + "," + self.occupation
 
 
 class Course(models.Model):
     name = models.CharField(null=False, max_length=30, default='online course')
-    pub_date = models.DateField(null=True)
+    image = models.ImageField(upload_to='course_images/')
     description = models.CharField(max_length=1000)
+    pub_date = models.DateField(default=now)
+    instructors = models.ManyToManyField(Instructor)
+    users = models.ManyToManyField(settings.AUTH_USER_MODEL, through='Enrollment')
+    total_enrollment = models.IntegerField(default=0)
+    is_enrolled = False
 
     def __str__(self):
-        return self.name
+        return "Name: " + self.name + "," + "Description: " + self.description
 
 
 class Lesson(models.Model):
@@ -24,31 +75,34 @@ class Lesson(models.Model):
 class Enrollment(models.Model):
     AUDIT = 'audit'
     HONOR = 'honor'
-    BETA = 'BETA'
+    BETA = 'beta'
     COURSE_MODES = [
         (AUDIT, 'Audit'),
         (HONOR, 'Honor'),
-        (BETA, 'BETA'),
+        (BETA, 'Beta')
     ]
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     course = models.ForeignKey(Course, on_delete=models.CASCADE)
-    date_enrolled = models.DateField(auto_now_add=True)
+    date_enrolled = models.DateField(default=now)
     mode = models.CharField(max_length=5, choices=COURSE_MODES, default=AUDIT)
     rating = models.FloatField(default=5.0)
+
+    def __str__(self):
+        return f"{self.user.username} - {self.course.name}"
 
 
 class Question(models.Model):
     course = models.ForeignKey(Course, on_delete=models.CASCADE)
     question_text = models.CharField(max_length=500)
-    grade = models.IntegerField(default=50)
+    grade = models.IntegerField(default=1)
 
     def __str__(self):
-        return self.question_text
+        return f"Question: {self.question_text}"
 
     def is_get_score(self, selected_ids):
         all_answers = self.choice_set.filter(is_correct=True).count()
         selected_correct = self.choice_set.filter(is_correct=True, id__in=selected_ids).count()
-        if all_answers == selected_correct and all_answers > 0:
+        if all_answers == selected_correct and selected_correct == len(selected_ids):
             return True
         else:
             return False
@@ -56,7 +110,7 @@ class Question(models.Model):
 
 class Choice(models.Model):
     question = models.ForeignKey(Question, on_delete=models.CASCADE)
-    choice_text = models.CharField(max_length=250)
+    choice_text = models.CharField(max_length=300)
     is_correct = models.BooleanField(default=False)
 
     def __str__(self):
@@ -66,3 +120,6 @@ class Choice(models.Model):
 class Submission(models.Model):
     enrollment = models.ForeignKey(Enrollment, on_delete=models.CASCADE)
     choices = models.ManyToManyField(Choice)
+
+    def __str__(self):
+        return f"Submission {self.id} by {self.enrollment.user.username}"
